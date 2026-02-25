@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>test2000 - Employees (RLS + Auth)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+
+<body class="bg-slate-50 text-slate-900">
+  <div class="max-w-5xl mx-auto p-6 space-y-5">
+    <div class="flex items-center justify-between">
+      <h1 class="text-2xl font-bold">test2000 — موظفين (RLS ON + تسجيل دخول)</h1>
+      <button id="btnLogout" class="hidden px-4 py-2 rounded-lg bg-slate-900 text-white hover:opacity-90">
+        تسجيل خروج
+      </button>
+    </div>
+
+    <!-- Auth Card -->
+    <div id="authCard" class="bg-white rounded-2xl shadow p-5 border">
+      <h2 class="font-semibold mb-3">تسجيل الدخول</h2>
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <div>
+          <label class="text-sm font-medium">البريد</label>
+          <input id="authEmail" type="email" class="mt-1 w-full rounded-lg border px-3 py-2" placeholder="name@org.sa" />
+        </div>
+        <div>
+          <label class="text-sm font-medium">كلمة المرور</label>
+          <input id="authPass" type="password" class="mt-1 w-full rounded-lg border px-3 py-2" placeholder="••••••••" />
+        </div>
+        <div class="flex items-end gap-2">
+          <button id="btnLogin" class="w-full px-4 py-2 rounded-lg bg-emerald-600 text-white hover:opacity-90">دخول</button>
+          <button id="btnSignup" class="w-full px-4 py-2 rounded-lg bg-slate-700 text-white hover:opacity-90">تسجيل</button>
+        </div>
+      </div>
+      <p class="text-xs text-slate-500 mt-3">
+        * إذا كان Confirm email مفعّل، قد تحتاج تأكيد البريد قبل الدخول.
+      </p>
+    </div>
+
+    <!-- App Card -->
+    <div id="appCard" class="hidden space-y-5">
+      <!-- Form -->
+      <div class="bg-white rounded-2xl shadow p-5 border">
+        <div class="grid grid-cols-1 md:grid-cols-5 gap-3">
+          <div>
+            <label class="text-sm font-medium">الرقم</label>
+            <input id="emp_no" class="mt-1 w-full rounded-lg border px-3 py-2" placeholder="EMP-001" />
+          </div>
+          <div class="md:col-span-2">
+            <label class="text-sm font-medium">الاسم</label>
+            <input id="full_name" class="mt-1 w-full rounded-lg border px-3 py-2" placeholder="اسم الموظف" />
+          </div>
+          <div>
+            <label class="text-sm font-medium">التاريخ</label>
+            <input id="joined_date" type="date" class="mt-1 w-full rounded-lg border px-3 py-2" />
+          </div>
+          <div>
+            <label class="text-sm font-medium">البريد</label>
+            <input id="email" type="email" class="mt-1 w-full rounded-lg border px-3 py-2" placeholder="name@org.sa" />
+          </div>
+          <div class="md:col-span-5">
+            <label class="text-sm font-medium">الجهة</label>
+            <input id="org" class="mt-1 w-full rounded-lg border px-3 py-2" placeholder="الجهة / الإدارة" />
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-3 mt-4">
+          <button id="btnAdd" class="px-4 py-2 rounded-lg bg-emerald-600 text-white hover:opacity-90">إضافة</button>
+          <button id="btnUpdate" class="px-4 py-2 rounded-lg bg-amber-600 text-white hover:opacity-90">تعديل</button>
+          <button id="btnDelete" class="px-4 py-2 rounded-lg bg-rose-600 text-white hover:opacity-90">حذف</button>
+          <button id="btnRefresh" class="px-4 py-2 rounded-lg bg-slate-900 text-white hover:opacity-90">تحديث</button>
+
+          <div class="ms-auto text-sm">
+            <span class="font-medium">المحدد:</span>
+            <span id="selectedInfo" class="text-slate-600">لا يوجد</span>
+          </div>
+        </div>
+
+        <p class="text-xs text-slate-500 mt-3">
+          * اضغط على صف لتحديده ثم عدّل/احذف.
+        </p>
+      </div>
+
+      <!-- Table -->
+      <div class="bg-white rounded-2xl shadow border overflow-hidden">
+        <div class="overflow-auto">
+          <table class="w-full text-sm">
+            <thead class="bg-slate-100">
+              <tr class="text-right">
+                <th class="p-3">الرقم</th>
+                <th class="p-3">الاسم</th>
+                <th class="p-3">التاريخ</th>
+                <th class="p-3">البريد</th>
+                <th class="p-3">الجهة</th>
+              </tr>
+            </thead>
+            <tbody id="tbody" class="divide-y"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div id="msg" class="text-sm"></div>
+  </div>
+
+  <script type="module">
+    import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js/+esm";
+
+    // ضع بياناتك هنا:
+    const SUPABASE_URL = "https://juihilavpjypouzbycvm.supabase.co";
+    const SUPABASE_ANON_KEY = "sb_publishable_4MMz74yrCxPhBVJBNVNxRw_OzhMOMNJ";
+
+    const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    const el = (id) => document.getElementById(id);
+    const msg = el("msg");
+    const tbody = el("tbody");
+    const selectedInfo = el("selectedInfo");
+
+    const authCard = el("authCard");
+    const appCard = el("appCard");
+    const btnLogout = el("btnLogout");
+
+    const authEmail = el("authEmail");
+    const authPass = el("authPass");
+
+    const inp = {
+      emp_no: el("emp_no"),
+      full_name: el("full_name"),
+      joined_date: el("joined_date"),
+      email: el("email"),
+      org: el("org"),
+    };
+
+    let selectedRow = null;
+    let sessionUserId = null;
+
+    function showMessage(text, type = "info") {
+      const cls =
+        type === "ok" ? "text-emerald-700" :
+        type === "err" ? "text-rose-700" :
+        "text-slate-700";
+      msg.className = `text-sm ${cls}`;
+      msg.textContent = text;
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, s => ({
+        "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#039;"
+      }[s]));
+    }
+
+    function clearForm() {
+      Object.values(inp).forEach(x => x.value = "");
+      selectedRow = null;
+      selectedInfo.textContent = "لا يوجد";
+      [...tbody.querySelectorAll("tr")].forEach(tr => tr.classList.remove("bg-slate-50"));
+    }
+
+    function fillForm(row) {
+      inp.emp_no.value = row.emp_no ?? "";
+      inp.full_name.value = row.full_name ?? "";
+      inp.joined_date.value = row.joined_date ?? "";
+      inp.email.value = row.email ?? "";
+      inp.org.value = row.org ?? "";
+    }
+
+    function requireSelected() {
+      if (!selectedRow?.id) {
+        showMessage("اختر صفًا من الجدول أولاً.", "err");
+        return false;
+      }
+      return true;
+    }
+
+    function setLoggedInUI(isLoggedIn) {
+      authCard.classList.toggle("hidden", isLoggedIn);
+      appCard.classList.toggle("hidden", !isLoggedIn);
+      btnLogout.classList.toggle("hidden", !isLoggedIn);
+    }
+
+    async function loadEmployees() {
+      showMessage("جاري التحميل...");
+      const { data, error } = await supabase
+        .from("employees")
+        .select("id, emp_no, full_name, joined_date, email, org")
+        .order("id", { ascending: false });
+
+      if (error) {
+        showMessage("خطأ في القراءة: " + error.message, "err");
+        return;
+      }
+
+      tbody.innerHTML = "";
+      data.forEach((row) => {
+        const tr = document.createElement("tr");
+        tr.className = "hover:bg-slate-50 cursor-pointer";
+        tr.innerHTML = `
+          <td class="p-3 whitespace-nowrap">${escapeHtml(row.emp_no ?? "")}</td>
+          <td class="p-3">${escapeHtml(row.full_name ?? "")}</td>
+          <td class="p-3 whitespace-nowrap">${escapeHtml(row.joined_date ?? "")}</td>
+          <td class="p-3">${escapeHtml(row.email ?? "")}</td>
+          <td class="p-3">${escapeHtml(row.org ?? "")}</td>
+        `;
+        tr.addEventListener("click", () => {
+          [...tbody.querySelectorAll("tr")].forEach(x => x.classList.remove("bg-slate-50"));
+          tr.classList.add("bg-slate-50");
+          selectedRow = row;
+          selectedInfo.textContent = `#${row.id} — ${row.emp_no}`;
+          fillForm(row);
+        });
+        tbody.appendChild(tr);
+      });
+
+      showMessage(`تم تحميل ${data.length} سجل (الخاصة بحسابك فقط).`, "ok");
+    }
+
+    async function addEmployee() {
+        
+const payload = {
+  emp_no: inp.emp_no.value.trim(),
+  full_name: inp.full_name.value.trim(),
+  joined_date: inp.joined_date.value || null,
+  email: inp.email.value.trim() || null,
+  org: inp.org.value.trim() || null,
+};
+      if (!payload.emp_no || !payload.full_name) {
+        showMessage("الرقم والاسم مطلوبان.", "err");
+        return;
+      }
+
+      const { error } = await supabase.from("employees").insert(payload);
+      if (error) {
+        showMessage("خطأ في الإضافة: " + error.message, "err");
+        return;
+      }
+
+      showMessage("تمت الإضافة بنجاح.", "ok");
+      clearForm();
+      await loadEmployees();
+    }
+
+    async function updateEmployee() {
+      if (!requireSelected()) return;
+
+      const payload = {
+        emp_no: inp.emp_no.value.trim(),
+        full_name: inp.full_name.value.trim(),
+        joined_date: inp.joined_date.value || null,
+        email: inp.email.value.trim() || null,
+        org: inp.org.value.trim() || null,
+      };
+
+      if (!payload.emp_no || !payload.full_name) {
+        showMessage("الرقم والاسم مطلوبان.", "err");
+        return;
+      }
+
+      const { error } = await supabase
+        .from("employees")
+        .update(payload)
+        .eq("id", selectedRow.id);
+
+      if (error) {
+        showMessage("خطأ في التعديل: " + error.message, "err");
+        return;
+      }
+
+      showMessage("تم التعديل بنجاح.", "ok");
+      clearForm();
+      await loadEmployees();
+    }
+
+    async function deleteEmployee() {
+      if (!requireSelected()) return;
+
+      const ok = confirm(`تأكيد حذف السجل #${selectedRow.id} (${selectedRow.emp_no}) ؟`);
+      if (!ok) return;
+
+      const { error } = await supabase
+        .from("employees")
+        .delete()
+        .eq("id", selectedRow.id);
+
+      if (error) {
+        showMessage("خطأ في الحذف: " + error.message, "err");
+        return;
+      }
+
+      showMessage("تم الحذف بنجاح.", "ok");
+      clearForm();
+      await loadEmployees();
+    }
+
+    // Auth
+    async function signup() {
+      const email = authEmail.value.trim();
+      const password = authPass.value;
+      if (!email || !password) return showMessage("أدخل البريد وكلمة المرور.", "err");
+
+      const { error } = await supabase.auth.signUp({ email, password });
+      if (error) return showMessage("خطأ في التسجيل: " + error.message, "err");
+
+      showMessage("تم التسجيل. إذا كان تأكيد البريد مفعّل، راجع بريدك ثم سجّل دخول.", "ok");
+    }
+
+    async function login() {
+      const email = authEmail.value.trim();
+      const password = authPass.value;
+      if (!email || !password) return showMessage("أدخل البريد وكلمة المرور.", "err");
+
+      const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+      if (error) return showMessage("خطأ في الدخول: " + error.message, "err");
+
+      sessionUserId = data.user.id;
+      setLoggedInUI(true);
+      showMessage("تم تسجيل الدخول.", "ok");
+      await loadEmployees();
+    }
+
+    async function logout() {
+      await supabase.auth.signOut();
+      sessionUserId = null;
+      clearForm();
+      setLoggedInUI(false);
+      showMessage("تم تسجيل الخروج.", "ok");
+    }
+
+    // Events
+    el("btnSignup").addEventListener("click", signup);
+    el("btnLogin").addEventListener("click", login);
+    el("btnLogout").addEventListener("click", logout);
+
+    el("btnAdd").addEventListener("click", addEmployee);
+    el("btnUpdate").addEventListener("click", updateEmployee);
+    el("btnDelete").addEventListener("click", deleteEmployee);
+    el("btnRefresh").addEventListener("click", loadEmployees);
+
+    // Init: check session
+    const { data: { session } } = await supabase.auth.getSession();
+    if (session?.user?.id) {
+      sessionUserId = session.user.id;
+      setLoggedInUI(true);
+      await loadEmployees();
+    } else {
+      setLoggedInUI(false);
+      showMessage("سجّل دخولك للعرض والتحكم بسجلاتك.", "info");
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>test2000 - Employees CRUD</title>
+
+  <!-- Tailwind Play CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+
+<body class="bg-slate-50 text-slate-900">
+  <div class="max-w-5xl mx-auto p-6">
+    <div class="flex items-center justify-between gap-3 mb-5">
+      <h1 class="text-2xl font-bold">قاعدة بيانات الموظفين (test2000)</h1>
+      <button id="btnRefresh" class="px-4 py-2 rounded-lg bg-slate-900 text-white hover:opacity-90">
+        تحديث
+      </button>
+    </div>
+
+    <!-- Form -->
+    <div class="bg-white rounded-2xl shadow p-5 mb-5 border">
+      <div class="grid grid-cols-1 md:grid-cols-5 gap-3">
+        <div>
+          <label class="text-sm font-medium">الرقم</label>
+          <input id="emp_no" class="mt-1 w-full rounded-lg border px-3 py-2" placeholder="EMP-001" />
+        </div>
+        <div class="md:col-span-2">
+          <label class="text-sm font-medium">الاسم</label>
+          <input id="full_name" class="mt-1 w-full rounded-lg border px-3 py-2" placeholder="اسم الموظف" />
+        </div>
+        <div>
+          <label class="text-sm font-medium">التاريخ</label>
+          <input id="joined_date" type="date" class="mt-1 w-full rounded-lg border px-3 py-2" />
+        </div>
+        <div>
+          <label class="text-sm font-medium">البريد</label>
+          <input id="email" type="email" class="mt-1 w-full rounded-lg border px-3 py-2" placeholder="name@org.sa" />
+        </div>
+        <div class="md:col-span-5">
+          <label class="text-sm font-medium">الجهة</label>
+          <input id="org" class="mt-1 w-full rounded-lg border px-3 py-2" placeholder="الجهة / الإدارة" />
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-3 mt-4">
+        <button id="btnAdd" class="px-4 py-2 rounded-lg bg-emerald-600 text-white hover:opacity-90">إضافة</button>
+        <button id="btnUpdate" class="px-4 py-2 rounded-lg bg-amber-600 text-white hover:opacity-90">تعديل</button>
+        <button id="btnDelete" class="px-4 py-2 rounded-lg bg-rose-600 text-white hover:opacity-90">حذف</button>
+
+        <div class="ms-auto text-sm">
+          <span class="font-medium">المحدد:</span>
+          <span id="selectedInfo" class="text-slate-600">لا يوجد</span>
+        </div>
+      </div>
+
+      <p class="text-xs text-slate-500 mt-3">
+        * اضغط على أي صف في الجدول لتحديده ثم عدّل/احذف.
+      </p>
+    </div>
+
+    <!-- Table -->
+    <div class="bg-white rounded-2xl shadow border overflow-hidden">
+      <div class="overflow-auto">
+        <table class="w-full text-sm">
+          <thead class="bg-slate-100">
+            <tr class="text-right">
+              <th class="p-3">الرقم</th>
+              <th class="p-3">الاسم</th>
+              <th class="p-3">التاريخ</th>
+              <th class="p-3">البريد</th>
+              <th class="p-3">الجهة</th>
+            </tr>
+          </thead>
+          <tbody id="tbody" class="divide-y"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div id="msg" class="mt-4 text-sm"></div>
+  </div>
+
+  <script type="module">
+    // Supabase via ESM CDN
+    import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js/+esm";
+
+    // 1) ضع بياناتك هنا من Supabase -> Settings -> API
+    const SUPABASE_URL = "PUT_YOUR_SUPABASE_URL_HERE";
+    const SUPABASE_ANON_KEY = "PUT_YOUR_ANON_KEY_HERE";
+
+    const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    // عناصر الواجهة
+    const el = (id) => document.getElementById(id);
+    const tbody = el("tbody");
+    const msg = el("msg");
+    const selectedInfo = el("selectedInfo");
+
+    const inp = {
+      emp_no: el("emp_no"),
+      full_name: el("full_name"),
+      joined_date: el("joined_date"),
+      email: el("email"),
+      org: el("org"),
+    };
+
+    let selectedRow = null; // { id, emp_no, full_name, joined_date, email, org }
+
+    function showMessage(text, type = "info") {
+      const cls =
+        type === "ok" ? "text-emerald-700" :
+        type === "err" ? "text-rose-700" :
+        "text-slate-700";
+      msg.className = `mt-4 text-sm ${cls}`;
+      msg.textContent = text;
+    }
+
+    function clearForm() {
+      Object.values(inp).forEach(x => x.value = "");
+      selectedRow = null;
+      selectedInfo.textContent = "لا يوجد";
+      [...tbody.querySelectorAll("tr")].forEach(tr => tr.classList.remove("bg-slate-50"));
+    }
+
+    function fillForm(row) {
+      inp.emp_no.value = row.emp_no ?? "";
+      inp.full_name.value = row.full_name ?? "";
+      inp.joined_date.value = row.joined_date ?? "";
+      inp.email.value = row.email ?? "";
+      inp.org.value = row.org ?? "";
+    }
+
+    function requireSelected() {
+      if (!selectedRow?.id) {
+        showMessage("اختر صفًا من الجدول أولاً.", "err");
+        return false;
+      }
+      return true;
+    }
+
+    // CRUD: Read
+    async function loadEmployees() {
+      showMessage("جاري التحميل...");
+      const { data, error } = await supabase
+        .from("employees")
+        .select("id, emp_no, full_name, joined_date, email, org")
+        .order("id", { ascending: false });
+
+      if (error) {
+        showMessage("خطأ في القراءة: " + error.message, "err");
+        return;
+      }
+
+      tbody.innerHTML = "";
+      data.forEach((row) => {
+        const tr = document.createElement("tr");
+        tr.className = "hover:bg-slate-50 cursor-pointer";
+        tr.innerHTML = `
+          <td class="p-3 whitespace-nowrap">${escapeHtml(row.emp_no ?? "")}</td>
+          <td class="p-3">${escapeHtml(row.full_name ?? "")}</td>
+          <td class="p-3 whitespace-nowrap">${escapeHtml(row.joined_date ?? "")}</td>
+          <td class="p-3">${escapeHtml(row.email ?? "")}</td>
+          <td class="p-3">${escapeHtml(row.org ?? "")}</td>
+        `;
+
+        tr.addEventListener("click", () => {
+          [...tbody.querySelectorAll("tr")].forEach(x => x.classList.remove("bg-slate-50"));
+          tr.classList.add("bg-slate-50");
+
+          selectedRow = row;
+          selectedInfo.textContent = `#${row.id} — ${row.emp_no}`;
+          fillForm(row);
+        });
+
+        tbody.appendChild(tr);
+      });
+
+      showMessage(`تم تحميل ${data.length} سجل.`, "ok");
+    }
+
+    // CRUD: Create
+    async function addEmployee() {
+      const payload = {
+        emp_no: inp.emp_no.value.trim(),
+        full_name: inp.full_name.value.trim(),
+        joined_date: inp.joined_date.value || null,
+        email: inp.email.value.trim() || null,
+        org: inp.org.value.trim() || null,
+      };
+
+      if (!payload.emp_no || !payload.full_name) {
+        showMessage("الرقم والاسم مطلوبان.", "err");
+        return;
+      }
+
+      const { error } = await supabase.from("employees").insert(payload);
+      if (error) {
+        showMessage("خطأ في الإضافة: " + error.message, "err");
+        return;
+      }
+
+      showMessage("تمت الإضافة بنجاح.", "ok");
+      clearForm();
+      await loadEmployees();
+    }
+
+    // CRUD: Update
+    async function updateEmployee() {
+      if (!requireSelected()) return;
+
+      const payload = {
+        emp_no: inp.emp_no.value.trim(),
+        full_name: inp.full_name.value.trim(),
+        joined_date: inp.joined_date.value || null,
+        email: inp.email.value.trim() || null,
+        org: inp.org.value.trim() || null,
+      };
+
+      if (!payload.emp_no || !payload.full_name) {
+        showMessage("الرقم والاسم مطلوبان.", "err");
+        return;
+      }
+
+      const { error } = await supabase
+        .from("employees")
+        .update(payload)
+        .eq("id", selectedRow.id);
+
+      if (error) {
+        showMessage("خطأ في التعديل: " + error.message, "err");
+        return;
+      }
+
+      showMessage("تم التعديل بنجاح.", "ok");
+      clearForm();
+      await loadEmployees();
+    }
+
+    // CRUD: Delete
+    async function deleteEmployee() {
+      if (!requireSelected()) return;
+
+      const ok = confirm(`تأكيد حذف السجل #${selectedRow.id} (${selectedRow.emp_no}) ؟`);
+      if (!ok) return;
+
+      const { error } = await supabase
+        .from("employees")
+        .delete()
+        .eq("id", selectedRow.id);
+
+      if (error) {
+        showMessage("خطأ في الحذف: " + error.message, "err");
+        return;
+      }
+
+      showMessage("تم الحذف بنجاح.", "ok");
+      clearForm();
+      await loadEmployees();
+    }
+
+    // Helpers
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, s => ({
+        "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#039;"
+      }[s]));
+    }
+
+    // Events
+    el("btnRefresh").addEventListener("click", loadEmployees);
+    el("btnAdd").addEventListener("click", addEmployee);
+    el("btnUpdate").addEventListener("click", updateEmployee);
+    el("btnDelete").addEventListener("click", deleteEmployee);
+
+    // Start
+    loadEmployees();
+  </script>
+</body>
+</html>
